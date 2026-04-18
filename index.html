@@ -25,9 +25,18 @@
     const canvasElement = document.getElementById('output_canvas');
     const canvasCtx = canvasElement.getContext('2d');
 
+    // --- च्यूइंग गम स्मूथिंग के लिए नए वेरिएबल्स ---
+    let lastPoints = [{}, {}]; // दोनों हाथों के पुराने पॉइंट्स स्टोर करने के लिए
+    const smoothFactor = 0.2; // जितना कम होगा, रस्सी उतनी ही 'च्यूइंग गम' जैसी खिंचेगी
+
     // कैमरा स्पीड के लिए ऑप्टिमाइज़ेशन
     const WIDTH = 640;
     const HEIGHT = 480;
+
+    // च्यूइंग गम जैसा खिंचाव पैदा करने वाला फंक्शन
+    function lerp(start, end, amt) {
+        return (1 - amt) * start + amt * end;
+    }
 
     videoElement.addEventListener('loadedmetadata', () => {
         canvasElement.width = videoElement.videoWidth;
@@ -42,28 +51,37 @@
         const handsData = results.multiHandLandmarks;
 
         if (handsData) {
-            // ग्लो को थोड़ा कम किया ताकि साफ़ दिखे
-            canvasCtx.shadowBlur = 18; 
+            canvasCtx.shadowBlur = 18;
             canvasCtx.lineCap = 'round';
 
             for (const [index, landmarks] of handsData.entries()) {
                 let handColor = `hsl(${(Date.now() / 10) % 360}, 100%, 60%)`;
                 canvasCtx.shadowColor = handColor;
                 
-                // हाथ की लाइन्स की मीडियम मोटाई
                 drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS,
-                    {color: handColor, lineWidth: 3}); 
+                    {color: handColor, lineWidth: 3});
             }
 
-            // --- दोनों हाथों के बीच की रस्सी ---
+            // --- स्मूथ च्यूइंग गम रस्सी लॉजिक ---
             if (handsData.length === 2) {
-                const hand1 = handsData[0];
-                const hand2 = handsData[1];
-                const fingerTips = [4, 8, 12, 16, 20]; 
+                const fingerTips = [4, 8, 12, 16, 20];
 
                 fingerTips.forEach((tipIndex) => {
-                    const p1 = hand1[tipIndex];
-                    const p2 = hand2[tipIndex];
+                    const rawP1 = handsData[0][tipIndex];
+                    const rawP2 = handsData[1][tipIndex];
+
+                    // अगर पहली बार है तो पॉइंट्स सेट करें
+                    if (!lastPoints[0][tipIndex]) lastPoints[0][tipIndex] = {x: rawP1.x, y: rawP1.y};
+                    if (!lastPoints[1][tipIndex]) lastPoints[1][tipIndex] = {x: rawP2.x, y: rawP2.y};
+
+                    // पॉइंट्स को धीरे-धीरे अपडेट करें (Lerping)
+                    lastPoints[0][tipIndex].x = lerp(lastPoints[0][tipIndex].x, rawP1.x, smoothFactor);
+                    lastPoints[0][tipIndex].y = lerp(lastPoints[0][tipIndex].y, rawP1.y, smoothFactor);
+                    lastPoints[1][tipIndex].x = lerp(lastPoints[1][tipIndex].x, rawP2.x, smoothFactor);
+                    lastPoints[1][tipIndex].y = lerp(lastPoints[1][tipIndex].y, rawP2.y, smoothFactor);
+
+                    const p1 = lastPoints[0][tipIndex];
+                    const p2 = lastPoints[1][tipIndex];
 
                     canvasCtx.beginPath();
                     canvasCtx.moveTo(p1.x * canvasElement.width, p1.y * canvasElement.height);
@@ -72,9 +90,7 @@
                     let lineColor = `hsl(${(tipIndex * 50 + Date.now() / 5) % 360}, 100%, 70%)`;
                     canvasCtx.strokeStyle = lineColor;
                     canvasCtx.shadowColor = lineColor;
-                    
-                    // इसे 10 से घटाकर 6 कर दिया है, जो एकदम सही दिखेगा
-                    canvasCtx.lineWidth = 6; 
+                    canvasCtx.lineWidth = 6;
                     canvasCtx.stroke();
                 });
             }
@@ -88,8 +104,8 @@
 
     hands.setOptions({
         maxNumHands: 2,
-        modelComplexity: 0, // तेज़ कैमरा के लिए
-        minDetectionConfidence: 0.5, 
+        modelComplexity: 0,
+        minDetectionConfidence: 0.5,
         minTrackingConfidence: 0.5
     });
 
