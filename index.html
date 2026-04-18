@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hand Tracking Art</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils"></script>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; }
+        #webcam { position: fixed; transform: scaleX(-1); width: 100%; height: 100%; object-fit: cover; }
+        #output_canvas { position: fixed; transform: scaleX(-1); width: 100%; height: 100%; object-fit: cover; }
+    </style>
+</head>
+<body>
+
+    <video id="webcam" playsinline></video>
+    <canvas id="output_canvas"></canvas>
+
+
+
+<script>
+    const videoElement = document.getElementById('webcam');
+    const canvasElement = document.getElementById('output_canvas');
+    const canvasCtx = canvasElement.getContext('2d');
+
+    // कैमरा स्पीड के लिए ऑप्टिमाइज़ेशन
+    const WIDTH = 640;
+    const HEIGHT = 480;
+
+    videoElement.addEventListener('loadedmetadata', () => {
+        canvasElement.width = videoElement.videoWidth;
+        canvasElement.height = videoElement.videoHeight;
+    });
+
+    function onResults(results) {
+        canvasCtx.save();
+        canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+        canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+        const handsData = results.multiHandLandmarks;
+
+        if (handsData) {
+            // ग्लो को थोड़ा कम किया ताकि साफ़ दिखे
+            canvasCtx.shadowBlur = 18; 
+            canvasCtx.lineCap = 'round';
+
+            for (const [index, landmarks] of handsData.entries()) {
+                let handColor = `hsl(${(Date.now() / 10) % 360}, 100%, 60%)`;
+                canvasCtx.shadowColor = handColor;
+                
+                // हाथ की लाइन्स की मीडियम मोटाई
+                drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS,
+                    {color: handColor, lineWidth: 3}); 
+            }
+
+            // --- दोनों हाथों के बीच की रस्सी ---
+            if (handsData.length === 2) {
+                const hand1 = handsData[0];
+                const hand2 = handsData[1];
+                const fingerTips = [4, 8, 12, 16, 20]; 
+
+                fingerTips.forEach((tipIndex) => {
+                    const p1 = hand1[tipIndex];
+                    const p2 = hand2[tipIndex];
+
+                    canvasCtx.beginPath();
+                    canvasCtx.moveTo(p1.x * canvasElement.width, p1.y * canvasElement.height);
+                    canvasCtx.lineTo(p2.x * canvasElement.width, p2.y * canvasElement.height);
+                    
+                    let lineColor = `hsl(${(tipIndex * 50 + Date.now() / 5) % 360}, 100%, 70%)`;
+                    canvasCtx.strokeStyle = lineColor;
+                    canvasCtx.shadowColor = lineColor;
+                    
+                    // इसे 10 से घटाकर 6 कर दिया है, जो एकदम सही दिखेगा
+                    canvasCtx.lineWidth = 6; 
+                    canvasCtx.stroke();
+                });
+            }
+        }
+        canvasCtx.restore();
+    }
+
+    const hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 0, // तेज़ कैमरा के लिए
+        minDetectionConfidence: 0.5, 
+        minTrackingConfidence: 0.5
+    });
+
+    hands.onResults(onResults);
+
+    const camera = new Camera(videoElement, {
+        onFrame: async () => {
+            await hands.send({image: videoElement});
+        },
+        width: WIDTH,
+        height: HEIGHT
+    });
+    camera.start();
+</script>
+
+
+</body>
+</html>
